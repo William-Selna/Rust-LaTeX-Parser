@@ -49,7 +49,8 @@ const SYNTAX: &[&str] = &[
     "\\color{red}", "\\textcolor{#fff}", "\\over", "\\choose", "\\not", "\\big(", "\\Bigg]", "\\sum",
     "\\int", "\\lim", "\\overbrace", "\\underbrace", "\\xrightarrow[", "\\operatorname{", "\\hspace{",
     "\\mkern", "\\label{", "\\substack{", "\\hat", "\\mathbb", "\\boxed", "\\unknown", "abs(", "root(",
-    "text(", "sqrt(", "<=", "->", "+/-", "√", "∛", "²", "₁", "½", "∑", "∫", "′", "ℝ", "\"",
+    "text(", "sqrt(", "<=", "->", "+/-", "√", "∛", "²", "₁", "½", "∑", "∫", "′", "ℝ", "\"", "[[", "], [",
+    "]]", "[[a, b], [c, d]]",
 ];
 
 fn random_input(rng: &mut Rng, max_len: usize) -> String {
@@ -264,6 +265,12 @@ fn shapes() -> Vec<Shape> {
         ("near-barewords", |n| "p".repeat(n) + "i"),
         ("spaces commands", |n| "\\,".repeat(n) + "-x"),
         ("nasty chars", |n| "\u{200D}\u{301}👨‍👩‍👧".repeat(n)),
+        ("bracket matrix rows", |n| format!("[{}[x]]", "[x], ".repeat(n))),
+        ("unclosed bracket matrices", |n| "[[a, ".repeat(n)),
+        ("double brackets", |n| "[[".repeat(n)),
+        ("bracket matrix then junk", |n| "[[a],[b] ".repeat(n)),
+        ("bracket matrices inside function words", |n| "[[abs(".repeat(n)),
+        ("bracket matrices inside groups", |n| "[[x, {".repeat(n)),
     ]
 }
 
