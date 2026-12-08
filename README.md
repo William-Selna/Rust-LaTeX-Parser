@@ -100,6 +100,7 @@ For people who don't know LaTeX. Both styles work everywhere and can be mixed. W
 | `abs(x)`, `norm(v)`, `floor(x)`, `ceil(x)` | `\|x\|`, `‖v‖`, `⌊x⌋`, `⌈x⌉` |
 | `hat(x)`, `bar(x)`, `vec(v)`, `dot(x)`, `tilde(x)`, `ul(x)` | accents |
 | `binom(n, k)` | binomial |
+| `[[a, b], [c, d]]`, `[[x], [y]]` | a matrix in square brackets, one bracketed row each, as in AsciiMath or NumPy (`[[x]]` on its own stays brackets) |
 | `"if"` or `text(if)` | upright text |
 | `sin x`, `lim_(x->0)`, `int_0^1`, `sum`, `prod` | operators |
 | `x²`, `a₁`, `f′`, `√x`, `∛x`, `½`, `∑`, `≤`, `ℝ`, `𝐱` | typed or pasted Unicode, read as the equivalent LaTeX |

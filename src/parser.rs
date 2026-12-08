@@ -236,7 +236,16 @@ enum SeqMode {
     Paren,
     /// Like `Paren`, but also splits at top-level commas.
     ParenArgs,
+    /// One row of a plain-notation matrix `[[a, b], [c, d]]`: stops at the
+    /// matching `]` and splits at top-level commas. Brackets and
+    /// parentheses inside a cell are kept as text.
+    BracketArgs,
 }
+
+/// How deeply brackets may nest inside one cell of a plain-notation matrix
+/// before the matrix reading is given up. Keeps a failed attempt cheap, so
+/// input full of `[[` stays linear.
+const MAX_CELL_NESTING: usize = 8;
 
 /// Whether a node can be part of a fraction operand. Operators,
 /// separators, opening brackets and big operators end an operand.
@@ -784,7 +793,9 @@ impl EqParser {
     /// Returns one node per comma-separated part in [`SeqMode::ParenArgs`]
     /// mode, and exactly one node otherwise.
     fn parse_seq(&mut self, mode: SeqMode) -> Vec<Node> {
-        let in_parens = matches!(mode, SeqMode::Paren | SeqMode::ParenArgs);
+        let in_parens = matches!(mode, SeqMode::Paren | SeqMode::ParenArgs | SeqMode::BracketArgs);
+        let in_row = mode == SeqMode::BracketArgs;
+        let close = if in_row { ']' } else { ')' };
         let stop_on_right = matches!(mode, SeqMode::UntilRight);
         let mut parts = Vec::new();
         let mut nodes: Vec<Node> = Vec::new();
@@ -803,9 +814,10 @@ impl EqParser {
             }
             if in_parens {
                 match ch {
-                    ')' if depth == 0 => break,
-                    ')' | '(' => {
-                        if ch == '(' { depth += 1 } else { depth -= 1 }
+                    c if c == close && depth == 0 => break,
+                    '(' | '[' if in_row && depth >= MAX_CELL_NESTING => break,
+                    ')' | '(' | ']' | '[' if in_row || matches!(ch, '(' | ')') => {
+                        if matches!(ch, '(' | '[') { depth += 1 } else { depth = depth.saturating_sub(1) }
                         let start = self.pos;
                         self.advance();
                         nodes.push(Node::new(EqNode::Text(ch.to_string()), self.span_from(start)));
@@ -814,7 +826,7 @@ impl EqParser {
                         after_space = false;
                         continue;
                     }
-                    ',' if depth == 0 && mode == SeqMode::ParenArgs => {
+                    ',' if depth == 0 && matches!(mode, SeqMode::ParenArgs | SeqMode::BracketArgs) => {
                         let at = self.here();
                         self.advance();
                         parts.push(finish_nodes(std::mem::take(&mut nodes), at));
@@ -1158,6 +1170,117 @@ impl EqParser {
         EqNode::TextBlock(text)
     }
 
+    /// Whether a plain-notation matrix starts here, as in AsciiMath or
+    /// NumPy: `[[a, b], [c, d]]` is a 2×2 matrix in square brackets,
+    /// `[[x], [y]]` a column vector, `[[1, 2, 3]]` a row vector.
+    ///
+    /// It is a matrix only if every row is bracketed, rows are separated by
+    /// commas, every row has the same number of cells, and there are at
+    /// least two cells, so `[[x]]` stays two pairs of brackets. This is a
+    /// quick scan of the characters ahead that changes nothing, so a
+    /// near-miss never costs a second parse of the same input.
+    fn ascii_matrix_ahead(&self) -> bool {
+        if self.depth + 1 >= MAX_DEPTH {
+            return false;
+        }
+        let at = |i: usize| self.chars.get(i).copied();
+        let mut i = self.pos;
+        if at(i) != Some('[') {
+            return false;
+        }
+        i += 1;
+        let (mut rows, mut columns) = (0usize, 0usize);
+        loop {
+            while at(i).is_some_and(char::is_whitespace) {
+                i += 1;
+            }
+            if at(i) != Some('[') {
+                return false;
+            }
+            i += 1;
+            let (mut depth, mut cells) = (0usize, 1usize);
+            loop {
+                match at(i) {
+                    None => return false,
+                    Some(']') if depth == 0 => break,
+                    Some('(' | '[' | '{') => {
+                        depth += 1;
+                        if depth > MAX_CELL_NESTING {
+                            return false;
+                        }
+                    }
+                    Some(')' | ']' | '}') => depth = depth.saturating_sub(1),
+                    Some(',') if depth == 0 => cells += 1,
+                    // An escaped character such as `\,` or `\]` is never a separator.
+                    Some('\\') => i += 1,
+                    Some('"') => {
+                        // Quoted text runs to the closing quote.
+                        i += 1;
+                        while at(i).is_some_and(|c| c != '"') {
+                            i += 1;
+                        }
+                        if at(i).is_none() {
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            i += 1; // the row's `]`
+            if rows == 0 {
+                columns = cells;
+            } else if cells != columns {
+                return false;
+            }
+            rows += 1;
+            while at(i).is_some_and(char::is_whitespace) {
+                i += 1;
+            }
+            match at(i) {
+                Some(',') => i += 1,
+                Some(']') => break,
+                _ => return false,
+            }
+        }
+        rows * columns >= 2
+    }
+
+    /// Parse the matrix that [`Self::ascii_matrix_ahead`] found. If a row
+    /// ends early anyway (a `}` closing the surrounding group, say), the
+    /// matrix ends there and the rest is parsed as usual, so nothing is lost.
+    fn parse_ascii_matrix(&mut self) -> EqNode {
+        self.advance(); // outer '['
+        let mut rows: Vec<Vec<Node>> = Vec::new();
+        loop {
+            self.skip_whitespace();
+            if self.peek() != Some('[') {
+                break;
+            }
+            self.advance();
+            self.depth += 1;
+            let cells = self.parse_seq(SeqMode::BracketArgs);
+            self.depth -= 1;
+            rows.push(cells);
+            if self.peek() != Some(']') {
+                break;
+            }
+            self.advance();
+            self.skip_whitespace();
+            match self.peek() {
+                Some(',') => {
+                    self.advance();
+                }
+                Some(']') => {
+                    self.advance();
+                    break;
+                }
+                _ => break,
+            }
+        }
+        EqNode::Matrix { kind: MatrixKind::Bracket, rows }
+    }
+
     /// Match a function-style shortcut word, but only if `(` follows
     /// immediately (so `abs` on its own is still three letters).
     fn try_function_word(&mut self, kw: &str) -> bool {
@@ -1343,6 +1466,7 @@ impl EqParser {
                 self.advance();
                 self.parse_command(start)
             }
+            Some('[') if self.ascii_matrix_ahead() => self.parse_ascii_matrix(),
             Some(ch) if ch.is_ascii_alphabetic() => {
                 // Check for "sqrt" keyword
                 if self.try_keyword("sqrt") {

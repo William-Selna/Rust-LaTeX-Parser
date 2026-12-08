@@ -6,7 +6,7 @@
 mod common;
 
 use common::p;
-use rust_latex_parser::{parse_equation, EqNode, OpKind};
+use rust_latex_parser::{parse_equation, to_latex, EqNode, OpKind};
 
 // ─── ASCII operator shortcuts ───────────────────────────────────────
 
@@ -198,6 +198,75 @@ fn unicode_operators_and_big_operators() {
 fn unicode_primes() {
     assert_eq!(p("f′(x)"), "(seq (sup f ′) ( x ))");
     assert_eq!(p("f″"), "(sup f ′′)");
+}
+
+// ─── Matrices as nested brackets ────────────────────────────────────
+
+#[test]
+fn bracket_matrices() {
+    assert_eq!(p("[[a, b], [c, d]]"), "(matrix Bracket [a b] [c d])");
+    assert_eq!(p("[[1,2],[3,4]]"), "(matrix Bracket [1 2] [3 4])");
+    assert_eq!(p("[ [a, b] , [c, d] ]"), "(matrix Bracket [a b] [c d])");
+    assert_eq!(p("[[5, 2], [2, 2]]"), "(matrix Bracket [5 2] [2 2])");
+}
+
+#[test]
+fn bracket_vectors() {
+    // A column vector, one cell per row.
+    assert_eq!(p("[[x], [y]]"), "(matrix Bracket [x] [y])");
+    // A row vector.
+    assert_eq!(p("[[1, 2, 3]]"), "(matrix Bracket [1 2 3])");
+}
+
+#[test]
+fn bracket_matrix_cells_are_expressions() {
+    assert_eq!(
+        p("[[a+3, a-3], [sqrt(2), x^2]]"),
+        "(matrix Bracket [(seq a + 3) (seq a - 3)] [(sqrt 2) (sup x 2)])"
+    );
+    assert_eq!(p("[[f(a, b), 1/2]]"), "(matrix Bracket [(seq f ( a , b )) (frac 1 2)])");
+    assert_eq!(p("[[-1, 2], [2, -4]]"), "(matrix Bracket [(seq - 1) 2] [2 (seq - 4)])");
+}
+
+#[test]
+fn bracket_matrix_cells_can_hold_latex() {
+    assert_eq!(
+        p("[[\\frac{1}{2}, \\sqrt{x}], [a, b]]"),
+        "(matrix Bracket [(frac 1 2) (sqrt x)] [a b])"
+    );
+    // Commas inside braces or quotes don't split a cell.
+    assert_eq!(p("[[{a, b}, c], [d, e]]"), "(matrix Bracket [(seq a , b) c] [d e])");
+    assert_eq!(p("[[\"a, b\", c], [d, e]]"), "(matrix Bracket [(text \"a, b\") c] [d e])");
+}
+
+#[test]
+fn bracket_matrix_in_an_equation() {
+    assert_eq!(
+        p("x^TAx = [[x], [y]]"),
+        "(seq (sup x T) A x = (matrix Bracket [x] [y]))"
+    );
+    assert_eq!(p("A = [[1, 0], [0, 1]] v"), "(seq A = (matrix Bracket [1 0] [0 1]) v)");
+}
+
+#[test]
+fn malformed_bracket_matrices_stay_text() {
+    // One cell is just double brackets.
+    assert_eq!(p("[[x]]"), "(seq [ [ x ] ])");
+    // Rows of different lengths.
+    assert_eq!(p("[[a, b], [c]]"), "(seq [ [ a , b ] , [ c ] ])");
+    // A row that is not bracketed.
+    assert_eq!(p("[[a, b], c]"), "(seq [ [ a , b ] , c ])");
+    // Unclosed.
+    assert_eq!(p("[[a, b], [c, d]"), "(seq [ [ a , b ] , [ c , d ])");
+    // A single bracket is untouched.
+    assert_eq!(p("[a, b]"), "(seq [ a , b ])");
+}
+
+#[test]
+fn bracket_matrix_round_trips_to_bmatrix() {
+    let tree = parse_equation("[[a, b], [c, d]]");
+    assert_eq!(to_latex(&tree), "\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}");
+    assert_eq!(parse_equation(&to_latex(&tree)), tree);
 }
 
 // ─── Mixed input ────────────────────────────────────────────────────

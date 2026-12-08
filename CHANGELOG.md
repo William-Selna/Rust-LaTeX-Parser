@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Matrices in plain notation.** `[[a, b], [c, d]]` parses as a matrix in
+  square brackets (`MatrixKind::Bracket`, written back as `bmatrix`), one
+  bracketed row per matrix row, as in AsciiMath or NumPy. `[[x], [y]]` is a
+  column vector and `[[1, 2, 3]]` a row vector. Cells are ordinary
+  expressions and may hold LaTeX. It is only a matrix when every row is
+  bracketed and the rows have the same number of cells, with at least two
+  cells in all; anything else (`[[x]]`, ragged rows, an unclosed bracket)
+  parses exactly as before.
+
 ## 0.2.0
 
 Math input for equation editors whose users may not know LaTeX: plain
